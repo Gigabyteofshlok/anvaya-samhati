@@ -17,9 +17,9 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
-      useAuthStore.getState().clearAuth()
-      window.location.href = '/login'
+    const state = useAuthStore.getState()
+    if (err.response?.status === 401 && state.token && err.config?.headers?.Authorization === `Bearer ${state.token}`) {
+      state.clearAuth()
     }
     return Promise.reject(err)
   }

@@ -19,6 +19,18 @@ from app.api.v1 import (
     discharge,
     portal,
     ai,
+    digital_twin,
+    agents,
+    ml_ops,
+    fhir_consent,
+    appointments,
+    federated,
+    clinical_ai,
+    voice,
+    contradictions,
+    copilot,
+    blockchain,
+    mimic,
 )
 
 api_router = APIRouter()
@@ -42,3 +54,20 @@ api_router.include_router(insurance.router)
 api_router.include_router(discharge.router)
 api_router.include_router(portal.router)
 api_router.include_router(ai.router)
+
+# Parallel Workstream Routers
+api_router.include_router(digital_twin.router)
+api_router.include_router(agents.router)
+api_router.include_router(ml_ops.router)
+api_router.include_router(fhir_consent.router)
+api_router.include_router(appointments.router)
+api_router.include_router(federated.router)
+api_router.include_router(clinical_ai.router)
+api_router.include_router(voice.router)
+api_router.include_router(contradictions.router)
+api_router.include_router(copilot.router)
+api_router.include_router(blockchain.router)
+api_router.include_router(mimic.router)
+
+from app.api.v1 import evm
+api_router.include_router(evm.router)

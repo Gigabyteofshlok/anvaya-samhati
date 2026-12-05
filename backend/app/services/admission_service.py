@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func
+from sqlalchemy import Integer, cast, select, func, text
 from fastapi import HTTPException, status
 from app.models.admission import Admission
 from app.models.encounter import Encounter
@@ -12,19 +12,13 @@ from app.models.clinical import PatientEvent
 from app.schemas.admission import AdmissionCreate, AdmissionDischarge
 from app.services.audit_service import log_audit
 from app.services.bed_state_machine import BedStateMachine
+from app.services.billing_service import begin_allocation, end_allocation
 
 def generate_admission_number(db: Session) -> str:
-    query = select(Admission.admission_number).order_by(Admission.created_at.desc()).limit(1)
-    last_num = db.execute(query).scalar_one_or_none()
-    if not last_num or not last_num.startswith("ADM-"):
-        count = db.query(func.count(Admission.id)).scalar() or 0
-        return f"ADM-{(count + 1):06d}"
-    try:
-        current_num = int(last_num.split("-")[1])
-        return f"ADM-{(current_num + 1):06d}"
-    except (ValueError, IndexError):
-        count = db.query(func.count(Admission.id)).scalar() or 0
-        return f"ADM-{(count + 1):06d}"
+    db.execute(text("SELECT pg_advisory_xact_lock(527410282)"))
+    sequence = cast(func.substr(Admission.admission_number, 5), Integer)
+    largest = db.execute(select(func.max(sequence)).where(Admission.admission_number.op("~")(r"^ADM-[0-9]{1,9}$"))).scalar_one()
+    return f"ADM-{(largest or 0) + 1:06d}"
 
 def create_admission_transactional(db: Session, admission_in: AdmissionCreate, user: User) -> Admission:
     # 1. Verify patient exists
@@ -103,6 +97,7 @@ def create_admission_transactional(db: Session, admission_in: AdmissionCreate, u
             notes=f"Assigned to admission {admission.admission_number}"
         )
         bed.current_admission_id = admission.id
+        begin_allocation(db, admission, bed, admission.admitted_at.replace(tzinfo=None))
 
     # 7. Record Timeline Events
     db.add(PatientEvent(
@@ -164,7 +159,7 @@ def discharge_admission_transactional(
     discharge_in: AdmissionDischarge,
     user: User
 ) -> Admission:
-    admission = db.query(Admission).filter(Admission.id == admission_id).first()
+    admission = db.query(Admission).filter(Admission.id == admission_id).with_for_update().first()
     if not admission:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Admission not found.")
 
@@ -174,6 +169,7 @@ def discharge_admission_transactional(
     now = datetime.now(timezone.utc)
     admission.status = "DISCHARGED"
     admission.discharged_at = now
+    end_allocation(db, admission, now)
     if discharge_in.discharge_notes:
         admission.diagnosis_notes = (admission.diagnosis_notes or "") + f"\nDischarge Note: {discharge_in.discharge_notes}"
 

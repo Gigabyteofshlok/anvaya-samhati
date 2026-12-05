@@ -60,7 +60,7 @@ class BedStateMachine:
         # Role-based restriction checks on bed actions
         if target_status == BedStatus.AVAILABLE.value and current_status == BedStatus.CLEANING.value:
             # Cleaning to available can be done by Nurse, Admin, Super Admin
-            if user.role not in ["NURSE", "HOSPITAL_ADMIN", "SUPER_ADMIN", "RECEPTION"]:
+            if user.role not in ["NURSE", "HOSPITAL_ADMIN", "SUPER_ADMIN", "RECEPTION", "HOUSEKEEPING"]:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Insufficient permission to certify bed cleanliness."

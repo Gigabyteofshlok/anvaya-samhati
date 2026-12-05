@@ -23,6 +23,24 @@ class PatientPortalLink(Base):
     user = relationship("User")
 
 
+class ConsentLedgerEntry(Base):
+    """Append-only, PHI-minimised cryptographic integrity chain for consent events."""
+    __tablename__ = "consent_ledger_entries"
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    sequence_id = Column(Integer, nullable=False, unique=True, index=True)
+    patient_id = Column(String(36), ForeignKey("patients.id"), nullable=False, index=True)
+    department = Column(String(50), nullable=False)
+    purpose = Column(String(80), nullable=False)
+    action = Column(String(20), nullable=False)
+    is_granted = Column(Boolean, nullable=False)
+    previous_hash = Column(String(64), nullable=False)
+    current_hash = Column(String(64), nullable=False, unique=True, index=True)
+    created_by_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    timestamp = Column(DateTime, nullable=False, default=now_utc, index=True)
+    patient = relationship("Patient")
+    created_by = relationship("User")
+
+
 class LabTestComponent(Base):
     __tablename__ = "lab_test_components"
     id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -84,6 +102,7 @@ class InsurancePolicy(Base):
     policy_number = Column(String(100), nullable=False, unique=True, index=True)
     member_id = Column(String(100), nullable=True)
     coverage_amount = Column(Float, nullable=False, default=0)
+    coverage_rules = Column(JSON)
     valid_from = Column(Date, nullable=False)
     valid_to = Column(Date, nullable=False)
     status = Column(String(30), nullable=False, default="ACTIVE")

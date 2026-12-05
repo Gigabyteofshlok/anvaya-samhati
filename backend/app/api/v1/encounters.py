@@ -109,7 +109,7 @@ def create_encounter(
     )
 
 @router.patch("/{encounter_id}", response_model=EncounterOut)
-def update_encounter(encounter_id: str, encounter_in: EncounterUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_permission("encounter.create"))):
+def update_encounter(encounter_id: str, encounter_in: EncounterUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_permission("encounter.update"))):
     encounter = db.query(Encounter).options(joinedload(Encounter.attending_doctor), joinedload(Encounter.branch), joinedload(Encounter.department)).filter(Encounter.id == encounter_id).first()
     if not encounter: raise HTTPException(404, "Encounter not found.")
     assert_patient_scope(db, current_user, encounter.patient_id)

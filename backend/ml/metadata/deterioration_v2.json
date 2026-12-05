@@ -1,0 +1,47 @@
+{
+    "model_name": "ANVAYA Deterioration Model",
+    "version": "2.0.0",
+    "training_date_utc": "2026-12-03T11:18:58.633628+00:00",
+    "dataset": "Synthetic ANVAYA clinical dataset",
+    "dataset_rows": 50000,
+    "positive_class": 1,
+    "features": [
+        "age",
+        "gender",
+        "department",
+        "encounter_type",
+        "heart_rate",
+        "systolic_bp",
+        "diastolic_bp",
+        "temperature",
+        "spo2",
+        "respiratory_rate",
+        "diabetes",
+        "hypertension",
+        "cardiac_condition",
+        "respiratory_condition",
+        "previous_admissions",
+        "previous_emergency_visits",
+        "medication_count",
+        "lab_abnormal_count"
+    ],
+    "excluded_features": [
+        "patient_id",
+        "deterioration",
+        "high_risk",
+        "readmitted_30d",
+        "length_of_stay",
+        "icu_flag"
+    ],
+    "threshold": 0.25000000000000006,
+    "validation_threshold_selection": "Maximum F1",
+    "test_metrics": {
+        "roc_auc": 0.6687324641657337,
+        "pr_auc": 0.09753143261901277,
+        "f1": 0.13388429752066117,
+        "precision": 0.07681365576102418,
+        "recall": 0.5209003215434084
+    },
+    "research_only": true,
+    "clinical_use": "Not validated for clinical decision-making"
+}

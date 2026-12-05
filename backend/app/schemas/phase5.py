@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from typing import Literal
+from uuid import UUID
 from pydantic import BaseModel, Field
 
 
@@ -38,6 +39,11 @@ class MedicineCreate(BaseModel):
     category: str | None = None
     strength: str | None = None
     dosage_form: str
+    unit: str | None = None
+    manufacturer: str | None = None
+    storage: str | None = None
+    restriction: str | None = None
+    requires_prescription: bool | None = None
     reorder_threshold: int = Field(default=10, ge=0)
 
 
@@ -48,6 +54,7 @@ class InventoryBatchCreate(BaseModel):
     expiry_date: date
     quantity_on_hand: int = Field(ge=0)
     unit_price: float = Field(ge=0)
+    purchase_price: float | None = Field(default=None, ge=0)
     supplier: str | None = None
 
 
@@ -71,9 +78,11 @@ class PrescriptionCreate(BaseModel):
 class DispenseCreate(BaseModel):
     batch_id: str
     quantity: int = Field(gt=0)
+    request_key: UUID | None = None
 
 
 class PaymentCreate(BaseModel):
     amount: float = Field(gt=0)
     payment_method: Literal["CASH", "CARD", "UPI", "BANK_TRANSFER", "INSURANCE"]
     reference_number: str | None = None
+    verified_externally: bool = False

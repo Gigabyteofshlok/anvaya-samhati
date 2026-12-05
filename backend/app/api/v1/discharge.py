@@ -81,15 +81,39 @@ def get_discharge(discharge_id: str, db: Session = Depends(get_db), current_user
     return discharge_out(row)
 
 
+@router.get("/{discharge_id}/document")
+def discharge_document(discharge_id: str, db: Session = Depends(get_db),
+                       current_user: User = Depends(require_permission("discharge.view"))):
+    from app.models.patient import Patient
+    from app.services.morya_documents import report_response
+
+    row = db.get(Discharge, discharge_id)
+    if not row:
+        raise HTTPException(404, "Discharge workflow not found.")
+    assert_patient_scope(db, current_user, row.patient_id)
+    if row.status != "DISCHARGED":
+        raise HTTPException(409, "A completed discharge is required.")
+    patient = db.get(Patient, row.patient_id)
+    return report_response("Discharge summary", "discharge-summary",
+                           f"{patient.first_name} {patient.last_name}", patient.patient_id, [
+        ("Admission reference", row.admission_id), ("Discharge reference", row.id),
+        ("Diagnosis summary", row.diagnosis_summary), ("Clinical summary", row.clinical_summary),
+        ("Completed", row.completed_at),
+    ])
+
+
 @router.post("/{discharge_id}/clearance")
 def clear_discharge(discharge_id: str, data: DischargeComplete, db: Session = Depends(get_db), current_user: User = Depends(require_permission("discharge.manage"))):
     row = db.query(Discharge).filter(Discharge.id == discharge_id).with_for_update().first()
     if not row or row.status == "DISCHARGED":
         raise HTTPException(409, "An open discharge workflow is required.")
     # Clearance attestations are persisted and cannot be used to conceal known open balances/claims.
-    open_balance = db.query(Invoice).filter(Invoice.patient_id == row.patient_id, Invoice.total_amount > Invoice.paid_amount).first()
+    from sqlalchemy import func
+    open_balance = db.query(func.coalesce(func.sum(Invoice.total_amount - Invoice.paid_amount), 0)).filter(
+        Invoice.patient_id == row.patient_id, Invoice.status != "CANCELLED",
+    ).scalar()
     unresolved_claim = db.query(InsuranceClaim).filter(InsuranceClaim.patient_id == row.patient_id, InsuranceClaim.status.in_(["SUBMITTED", "UNDER_REVIEW", "PREAUTHORIZED"])).first()
-    if data.billing_cleared and open_balance:
+    if data.billing_cleared and round(open_balance, 2) > 0:
         raise HTTPException(409, "Billing clearance cannot be recorded while an invoice remains outstanding.")
     if data.insurance_cleared and unresolved_claim:
         raise HTTPException(409, "Insurance clearance cannot be recorded while a claim is unresolved.")
@@ -105,6 +129,8 @@ def clear_discharge(discharge_id: str, data: DischargeComplete, db: Session = De
 
 @router.post("/{discharge_id}/complete")
 def complete_discharge(discharge_id: str, db: Session = Depends(get_db), current_user: User = Depends(require_permission("discharge.manage"))):
+    from app.services.billing_service import accrue_inpatient, end_allocation
+    from app.models.admission import BedAllocation
     row = db.query(Discharge).filter(Discharge.id == discharge_id).with_for_update().first()
     if not row or row.status != "DISCHARGE_APPROVED":
         raise HTTPException(409, "All controlled clearances must be approved before discharge.")
@@ -112,6 +138,17 @@ def complete_discharge(discharge_id: str, db: Session = Depends(get_db), current
     if not admission or admission.status != "ACTIVE":
         raise HTTPException(409, "The linked admission is not active.")
     now = datetime.now(timezone.utc)
+    if db.query(BedAllocation.id).filter_by(admission_id=admission.id).first():
+        billing = accrue_inpatient(db, admission, now, settling=True)
+        if billing["missing"]:
+            raise HTTPException(409, "Approve the applicable daily tariffs before completing this discharge.")
+        if billing["posted"]:
+            row.status, row.billing_cleared = "CLEARANCE_PENDING", False
+            log_audit(db, action="DISCHARGE_DAILY_CHARGES_POSTED", entity_type="DISCHARGE", entity_id=row.id,
+                      actor_id=current_user.id, new_state=billing)
+            db.commit()
+            return discharge_out(_query(db).filter(Discharge.id == row.id).one())
+        end_allocation(db, admission, now)
     if admission.assigned_bed_id:
         bed = db.query(Bed).filter(Bed.id == admission.assigned_bed_id).with_for_update().first()
         if bed:

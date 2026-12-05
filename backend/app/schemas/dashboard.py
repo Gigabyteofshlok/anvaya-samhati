@@ -16,6 +16,11 @@ class BranchOccupancyOut(BaseModel):
     occupancy_pct: float
 
 
+class BranchOptionOut(BaseModel):
+    branch_id: str
+    branch_name: str
+
+
 class WardOccupancyOut(BaseModel):
     ward_id: str
     ward_name: str
@@ -79,6 +84,7 @@ class DashboardSummaryOut(BaseModel):
     outstanding_amount: float = 0.0
     insurance_claims: int = 0
     branches: List[BranchOccupancyOut] = []
+    branch_options: List[BranchOptionOut] = []
     wards: List[WardOccupancyOut] = []
     admission_trend: List[AdmissionTrendOut] = []
     recent_admissions: List[RecentAdmissionOut] = []

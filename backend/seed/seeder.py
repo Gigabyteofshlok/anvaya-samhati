@@ -218,6 +218,33 @@ def seed_database() -> None:
         db.close()
 
 
+def ensure_runtime_demo_accounts() -> None:
+    """Create only the documented role-demo identities missing from an existing demo DB."""
+    db = SessionLocal()
+    try:
+        branch = db.query(Branch).first()
+        if not branch:
+            raise RuntimeError("Cannot create demo accounts without an existing branch.")
+        accounts = [
+            ("drsharma", "drsharma@anvaya.demo", "Dr. Rajesh Sharma", SystemRole.DOCTOR.value, "Internal Medicine", "DEMO-DOC-0001"),
+            ("nursepriya", "nursepriya@anvaya.demo", "Priya Nair", SystemRole.NURSE.value, None, "DEMO-NUR-0001"),
+            ("radiologist", "radiologist@anvaya.demo", "Dr. Ananya Rao", SystemRole.RADIOLOGIST.value, "Radiology", "DEMO-RAD-0001"),
+        ]
+        created = []
+        for username, email, name, role, specialization, license_number in accounts:
+            if db.query(User).filter(User.email == email).first():
+                continue
+            unique_username = username if not db.query(User).filter(User.username == username).first() else f"{username}-demo"
+            db.add(User(username=unique_username, email=email, full_name=name, role=role, branch_id=branch.id,
+                        specialization=specialization, license_number=license_number, phone=None,
+                        hashed_password=get_password_hash(DEMO_PASSWORD), is_active=True))
+            created.append(email)
+        db.commit()
+        return created
+    finally:
+        db.close()
+
+
 def seed_phase5_demo_data() -> None:
     """Add only fictional Phase 5 data to an already seeded database.
 

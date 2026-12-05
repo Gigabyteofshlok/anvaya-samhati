@@ -145,6 +145,9 @@ class PatientSummaryOut(BaseModel):
     registered_branch_id: str
     registered_branch_name: Optional[str] = None
     current_status: str  # ADMITTED, OUTPATIENT, DISCHARGED
+    patient_type: str
+    is_synthetic: bool = False
+    registration_date: date
     current_admission_id: Optional[str] = None
     current_bed_number: Optional[str] = None
     current_ward_name: Optional[str] = None

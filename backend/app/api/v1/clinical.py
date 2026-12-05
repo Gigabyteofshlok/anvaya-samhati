@@ -1,14 +1,16 @@
 from datetime import date, datetime, time, timedelta
 from typing import Optional, Any
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import desc
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy import case, desc, func
+from app.core.hospital_time import hospital_zone, utc_day_start
 from app.core.database import get_db
 from app.models.admission import Admission
 from app.models.bed import Bed
 from app.models.patient import Patient
 from app.models.encounter import Encounter
 from app.models.clinical import PatientVital, ClinicalNote
+from app.models.clinical_ai import ClinicalAlert
 from app.models.identity import User
 from app.api.deps import get_current_user, require_permission
 
@@ -17,31 +19,56 @@ router = APIRouter(prefix="/clinical", tags=["Clinical Workspace"])
 @router.get("/overview")
 def get_doctor_overview(
     branch_id: Optional[str] = None,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("clinical.view"))
+    current_user: User = Depends(require_permission("clinical.staff"))
 ) -> Any:
-    # If doctor, prioritize their assigned patients; otherwise show active admissions
+    if current_user.role not in {"SUPER_ADMIN", "DOCTOR"} and current_user.branch_id:
+        if branch_id and branch_id != current_user.branch_id:
+            raise HTTPException(403, "The requested branch is outside your workspace.")
+        branch_id = current_user.branch_id
     query = db.query(Admission).filter(Admission.status == "ACTIVE").options(
-        joinedload(Admission.patient).joinedload(Patient.allergies),
-        joinedload(Admission.patient).joinedload(Patient.conditions),
+        joinedload(Admission.patient).selectinload(Patient.allergies),
+        joinedload(Admission.patient).selectinload(Patient.conditions),
         joinedload(Admission.bed).joinedload(Bed.ward),
         joinedload(Admission.attending_doctor)
     )
 
     if current_user.role == "DOCTOR":
         query = query.filter(Admission.attending_doctor_id == current_user.id)
-    elif branch_id:
+    if branch_id:
         query = query.filter(Admission.branch_id == branch_id)
 
-    active_admissions = query.order_by(desc(Admission.admitted_at)).all()
+    rank = case(
+        (ClinicalAlert.severity == "CRITICAL", 3),
+        (ClinicalAlert.severity == "HIGH", 2),
+        (ClinicalAlert.alert_type == "SYNTHETIC_MONITORING", 1),
+        else_=0,
+    )
+    active_alerts = db.query(
+        ClinicalAlert.admission_id, func.max(rank).label("rank"), func.count().label("pending"),
+    ).filter(ClinicalAlert.is_acknowledged.is_(False)).group_by(ClinicalAlert.admission_id).subquery()
+    queue_rank = func.coalesce(active_alerts.c.rank, 0)
+    pending = func.coalesce(active_alerts.c.pending, 0)
+    active_count = query.count()
+    active_admissions = query.outerjoin(active_alerts, active_alerts.c.admission_id == Admission.id).add_columns(
+        queue_rank, pending,
+    ).order_by(queue_rank.desc(), pending.desc(), Admission.admitted_at.desc(), Admission.id).offset(offset).limit(limit).all()
+    patient_ids = [adm.patient_id for adm, _, _ in active_admissions]
+
+    def latest(model, timestamp):
+        return {row.patient_id: row for row in db.query(model).filter(model.patient_id.in_(patient_ids))
+                .distinct(model.patient_id).order_by(model.patient_id, timestamp.desc(), model.id)}
+
+    vitals_by_patient = latest(PatientVital, PatientVital.timestamp)
+    notes_by_patient = latest(ClinicalNote, ClinicalNote.created_at)
 
     patient_rows = []
-    for adm in active_admissions:
+    for adm, acuity, pending_count in active_admissions:
         p = adm.patient
         # Fetch latest vital
-        latest_vital = db.query(PatientVital).filter(
-            PatientVital.patient_id == p.id
-        ).order_by(desc(PatientVital.timestamp)).first()
+        latest_vital = vitals_by_patient.get(p.id)
 
         vital_summary = None
         if latest_vital:
@@ -54,9 +81,7 @@ def get_doctor_overview(
             }
 
         # Latest note
-        latest_note = db.query(ClinicalNote).filter(
-            ClinicalNote.patient_id == p.id
-        ).order_by(desc(ClinicalNote.created_at)).first()
+        latest_note = notes_by_patient.get(p.id)
 
         allergies_list = [a.allergen for a in p.allergies if a.status == "ACTIVE"] if p.allergies else []
         conditions_list = [c.condition_name for c in p.conditions if c.status == "ACTIVE"] if p.conditions else []
@@ -75,6 +100,8 @@ def get_doctor_overview(
             "admitted_at": adm.admitted_at.isoformat(),
             "admission_type": adm.admission_type,
             "reason": adm.reason,
+            "acuity": {3: "CRITICAL", 2: "SERIOUS", 1: "STABLE"}.get(acuity, "NOT_RANKED"),
+            "pending_review_count": pending_count,
             "attending_doctor": adm.attending_doctor.full_name if adm.attending_doctor else "N/A",
             "allergies": allergies_list,
             "conditions": conditions_list,
@@ -83,22 +110,22 @@ def get_doctor_overview(
             "latest_note_date": latest_note.created_at.isoformat() if latest_note else None
         })
 
-    today_start = datetime.combine(date.today(), time.min)
+    today_start = utc_day_start(datetime.now(hospital_zone()).date())
     today_scope = db.query(Encounter).filter(Encounter.started_at >= today_start)
     if current_user.role == "DOCTOR":
         today_scope = today_scope.filter(Encounter.attending_doctor_id == current_user.id)
-    elif branch_id:
+    if branch_id:
         today_scope = today_scope.filter(Encounter.branch_id == branch_id)
 
     return {
         "doctor_name": current_user.full_name,
         "specialization": current_user.specialization or "General Practice",
-        "active_patient_count": len(patient_rows),
+        "active_patient_count": active_count,
         "patients": patient_rows,
         "stats": {
-            "active_admissions": len(patient_rows),
+            "active_admissions": active_count,
             "today_encounters": today_scope.count(),
-            "patients_with_recent_vitals": sum(1 for patient in patient_rows if patient["latest_vitals"]),
+            "patients_with_recent_vitals": query.filter(db.query(PatientVital.id).filter(PatientVital.patient_id == Admission.patient_id, PatientVital.timestamp >= today_start).exists()).count(),
         }
     }
 
@@ -107,7 +134,7 @@ def get_nursing_station(
     branch_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("clinical.view"))
+    current_user: User = Depends(require_permission("clinical.staff"))
 ) -> Any:
     # Query beds in ward or branch
     query = db.query(Bed).options(
