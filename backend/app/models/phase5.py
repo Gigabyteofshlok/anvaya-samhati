@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, JSON, Numeric, String, Text
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -82,6 +82,11 @@ class Medicine(Base):
     category = Column(String(100), nullable=True, index=True)
     strength = Column(String(100), nullable=True)
     dosage_form = Column(String(100), nullable=False)
+    unit = Column(String(60))
+    manufacturer = Column(String(160))
+    storage = Column(String(160))
+    restriction = Column(String(60))
+    requires_prescription = Column(Boolean)
     reorder_threshold = Column(Integer, nullable=False, default=10)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=now_utc)
@@ -96,6 +101,7 @@ class InventoryBatch(Base):
     expiry_date = Column(Date, nullable=False, index=True)
     quantity_on_hand = Column(Integer, nullable=False, default=0)
     unit_price = Column(Float, nullable=False, default=0)
+    purchase_price = Column(Numeric(12, 2))
     supplier = Column(String(200), nullable=True)
     created_at = Column(DateTime, nullable=False, default=now_utc)
     medicine = relationship("Medicine")
@@ -143,6 +149,8 @@ class StockMovement(Base):
     performed_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     occurred_at = Column(DateTime, nullable=False, default=now_utc)
     notes = Column(Text, nullable=True)
+    request_key = Column(String(36), unique=True)
+    reversal_of_id = Column(String(36), ForeignKey("stock_movements.id"))
     batch = relationship("InventoryBatch")
 
 
@@ -153,6 +161,23 @@ class PatientAccount(Base):
     balance = Column(Float, nullable=False, default=0)
     created_at = Column(DateTime, nullable=False, default=now_utc)
     patient = relationship("Patient")
+
+
+class BillingTariff(Base):
+    __tablename__ = "billing_tariffs"
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    branch_id = Column(String(36), ForeignKey("branches.id"), nullable=False, index=True)
+    service_code = Column(String(60), nullable=False)
+    department = Column(String(80), nullable=False)
+    unit = Column(String(24), nullable=False)
+    price = Column(Numeric(12, 2), nullable=False)
+    tax_percent = Column(Numeric(5, 2), nullable=False)
+    effective_on = Column(Date, nullable=False)
+    created_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=now_utc)
+    approved_by_id = Column(String(36), ForeignKey("users.id"))
+    approved_at = Column(DateTime)
+    retired_at = Column(DateTime)
 
 
 class Invoice(Base):
@@ -170,6 +195,8 @@ class Invoice(Base):
     tax_amount = Column(Float, nullable=False, default=0)
     total_amount = Column(Float, nullable=False, default=0)
     paid_amount = Column(Float, nullable=False, default=0)
+    finalized_at = Column(DateTime)
+    finalized_by_id = Column(String(36), ForeignKey("users.id"))
     created_at = Column(DateTime, nullable=False, default=now_utc)
     patient = relationship("Patient")
     account = relationship("PatientAccount")
@@ -179,6 +206,8 @@ class Invoice(Base):
 
 class InvoiceItem(Base):
     __tablename__ = "invoice_items"
+
+    tariff_snapshot = Column(JSON)
     id = Column(String(36), primary_key=True, default=generate_uuid)
     invoice_id = Column(String(36), ForeignKey("invoices.id"), nullable=False, index=True)
     charge_type = Column(String(50), nullable=False, index=True)

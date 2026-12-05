@@ -2,11 +2,17 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 interface User {
-  id: number
+  id: string | number
   username: string
   full_name: string
   email: string
-  roles: string[]
+  role?: string
+  roles?: string[]
+  branch_id?: string | null
+  branch_name?: string | null
+  specialization?: string | null
+  license_number?: string | null
+  permissions?: string[]
   is_active: boolean
 }
 

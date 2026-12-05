@@ -16,7 +16,7 @@ def get_users(
     role: Optional[str] = None,
     branch_id: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_permission("user.view"))
 ):
     query = db.query(User).filter(User.is_active == True)
     if role:

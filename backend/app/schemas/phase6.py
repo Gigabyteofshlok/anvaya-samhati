@@ -34,12 +34,26 @@ class ProviderCreate(BaseModel):
     email: str | None = None
 
 
+class CoverageRules(BaseModel):
+    covered_types: list[str] = Field(default_factory=list)
+    excluded_types: list[str] = Field(default_factory=list)
+    excluded_source_ids: list[str] = Field(default_factory=list)
+    excluded_product_ids: list[str] = Field(default_factory=list)
+    allowed_room_codes: list[str] = Field(default_factory=list)
+    service_limits: dict[str, float] = Field(default_factory=dict)
+    daily_room_limit: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    deductible: float = Field(default=0, ge=0, allow_inf_nan=False)
+    copay_percent: float = Field(default=0, ge=0, le=100, allow_inf_nan=False)
+    preauthorization_required: bool = False
+
+
 class PolicyCreate(BaseModel):
     patient_id: str
     provider_id: str
     policy_number: str
     member_id: str | None = None
     coverage_amount: float = Field(ge=0)
+    coverage_rules: CoverageRules | None = None
     valid_from: date
     valid_to: date
 

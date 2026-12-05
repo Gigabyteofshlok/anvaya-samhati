@@ -7,6 +7,19 @@ from app.core.database import Base
 def generate_uuid() -> str:
     return str(uuid.uuid4())
 
+class FluidObservation(Base):
+    __tablename__ = "fluid_observations"
+
+    id = Column(String(36), primary_key=True)
+    patient_id = Column(String(36), ForeignKey("patients.id"), nullable=False, index=True)
+    admission_id = Column(String(36), ForeignKey("admissions.id"), nullable=False)
+    recorded_by = Column(String(36), ForeignKey("users.id"), nullable=False)
+    direction = Column(String(8), nullable=False)
+    category = Column(String(24), nullable=False)
+    volume_ml = Column(Float, nullable=False)
+    observed_at = Column(DateTime(timezone=True), nullable=False)
+
+
 class PatientVital(Base):
     __tablename__ = "patient_vitals"
 

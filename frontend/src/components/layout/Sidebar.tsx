@@ -16,6 +16,13 @@ import {
   ReceiptIndianRupee,
   ShieldCheck,
   LogOut,
+  Calendar,
+  Stethoscope,
+  Bot,
+  Cpu,
+  Lock,
+  Network,
+  ScanLine,
 } from 'lucide-react'
 import clsx from 'clsx'
 
@@ -24,18 +31,28 @@ const navItems = [
   { label: 'Patients', icon: Users, to: '/patients' },
   { label: 'Bed Management', icon: BedDouble, to: '/beds' },
   { label: 'Admissions', icon: ClipboardList, to: '/admissions' },
+  { label: 'Appointments', icon: Calendar, to: '/appointments' },
+  { label: 'Doctors Directory', icon: Stethoscope, to: '/doctors' },
   { divider: true },
   { label: 'Doctor Dashboard', icon: UserCheck, to: '/doctor' },
   { label: 'Nurse Dashboard', icon: HeartPulse, to: '/nurse' },
-  { label: 'Reception', icon: UserCog, to: '/reception' },
+  { label: 'Reception Desk', icon: UserCog, to: '/reception' },
   { divider: true },
   { label: 'Laboratory', icon: FlaskConical, to: '/laboratory' },
   { label: 'Pharmacy', icon: Pill, to: '/pharmacy' },
-  { label: 'Billing', icon: ReceiptIndianRupee, to: '/billing' },
+  { label: 'Billing & Invoicing', icon: ReceiptIndianRupee, to: '/billing' },
   { label: 'Insurance / TPA', icon: ShieldCheck, to: '/insurance' },
-  { label: 'Discharge', icon: LogOut, to: '/discharges' },
+  { label: 'Discharge Desk', icon: LogOut, to: '/discharges' },
   { divider: true },
-  { label: 'AI Intelligence', icon: Sparkles, to: '/ai-roadmap' },
+  { label: 'Digital Twin Sim', icon: Activity, to: '/digital-twin' },
+  { label: 'Agentic AI Canvas', icon: Bot, to: '/agent-canvas' },
+  { label: 'Central MLOps', icon: Cpu, to: '/mlops' },
+  { label: 'Federated Learning', icon: Network, to: '/federated' },
+  { label: 'Medical Imaging AI', icon: ScanLine, to: '/imaging' },
+  { label: 'AI Roadmap', icon: Sparkles, to: '/ai-roadmap' },
+  { divider: true },
+  { label: 'Blockchain & Smart Contract', icon: Network, to: '/blockchain' },
+  { label: 'Consent & Privacy', icon: Lock, to: '/consent' },
   { label: 'Audit & Governance', icon: Shield, to: '/audit' },
 ]
 
@@ -86,9 +103,9 @@ export default function Sidebar() {
       <div className="px-4 py-3 border-t border-slate-700">
         <div className="flex items-center gap-2">
           <Activity size={12} className="text-green-400" />
-          <span className="text-xs text-slate-400">System Operational</span>
+          <span className="text-xs text-slate-400">Integrated Core Active</span>
         </div>
-        <p className="text-xs text-slate-600 mt-1">v1.0.0-alpha</p>
+        <p className="text-xs text-slate-600 mt-1">v1.2.0 • Unified OS</p>
       </div>
     </aside>
   )

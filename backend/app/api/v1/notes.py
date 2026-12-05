@@ -114,7 +114,7 @@ def update_clinical_note(patient_id: str, note_id: str, note_in: ClinicalNoteUpd
     if not note: raise HTTPException(404, "Clinical note not found.")
     # Authors can correct their own note; broader clinical amendment authority
     # is intentionally not inferred here.
-    if note.author_id != current_user.id and current_user.role not in {"ADMIN", "SUPER_ADMIN"}:
+    if note.author_id != current_user.id and current_user.role not in {"ADMIN", "HOSPITAL_ADMIN", "SUPER_ADMIN"}:
         raise HTTPException(403, "Only the author or an administrator may amend this note.")
     changes = note_in.model_dump(exclude_unset=True)
     if not changes: raise HTTPException(422, "Provide at least one note field to update.")

@@ -1,17 +1,61 @@
 from typing import List, Optional
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import desc, or_
 from app.core.database import get_db
 from app.models.admission import Admission
-from app.models.bed import Bed
+from app.models.bed import Bed, BedStatus
+from app.models.clinical import PatientEvent
 from app.models.patient import Patient
 from app.models.identity import User
 from app.schemas.admission import AdmissionCreate, AdmissionOut, AdmissionDischarge
 from app.api.deps import assert_patient_scope, get_current_user, require_permission
 from app.services.admission_service import create_admission_transactional, discharge_admission_transactional
+from app.services.bed_state_machine import BedStateMachine
+from app.services.billing_service import begin_allocation, end_allocation
 
 router = APIRouter(prefix="/admissions", tags=["Admissions"])
+
+
+class BedTransfer(BaseModel):
+    bed_id: str
+
+
+@router.post("/{admission_id}/bed", response_model=AdmissionOut)
+def transfer_admission_bed(admission_id: str, data: BedTransfer, db: Session = Depends(get_db),
+                           user: User = Depends(require_permission("bed.assign"))):
+    admission = db.query(Admission).filter_by(id=admission_id).with_for_update().first()
+    if not admission or admission.status != "ACTIVE":
+        raise HTTPException(409, "An active admission is required.")
+    assert_patient_scope(db, user, admission.patient_id)
+    previous = admission.assigned_bed_id
+    if previous == data.bed_id:
+        return build_admission_out(admission)
+    beds = {bed.id: bed for bed in db.query(Bed).filter(Bed.id.in_([previous, data.bed_id])).order_by(Bed.id).with_for_update()}
+    target = beds.get(data.bed_id)
+    if not target or target.branch_id != admission.branch_id or target.status != "AVAILABLE" or target.current_admission_id:
+        raise HTTPException(409, "Choose an available bed in the admission branch.")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if previous:
+        old_bed = beds[previous]
+        if old_bed.status != "OCCUPIED" or old_bed.current_admission_id != admission.id:
+            raise HTTPException(409, "The current bed assignment requires reconciliation.")
+        end_allocation(db, admission, now)
+        db.flush()
+        BedStateMachine.transition_bed(db, old_bed, BedStatus.CLEANING.value, user, "Bed transfer")
+        old_bed.current_admission_id = None
+    BedStateMachine.transition_bed(db, target, BedStatus.OCCUPIED.value, user, "Bed assignment")
+    target.current_admission_id = admission.id
+    admission.assigned_bed_id = target.id
+    begin_allocation(db, admission, target, now)
+    db.add(PatientEvent(patient_id=admission.patient_id, encounter_id=admission.encounter_id, actor_id=user.id,
+                        event_type="BED_TRANSFERRED" if previous else "BED_ASSIGNED",
+                        title=f"Bed assigned: {target.bed_number}", source_module="BED_MANAGEMENT",
+                        metadata_json={"previous_bed_id": previous, "bed_id": target.id}))
+    db.commit()
+    return build_admission_out(admission)
 
 def build_admission_out(adm: Admission) -> AdmissionOut:
     return AdmissionOut(

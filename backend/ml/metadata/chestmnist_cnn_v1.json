@@ -1,0 +1,205 @@
+{
+  "model_name": "chestmnist_cnn",
+  "model_version": "1.0.0",
+  "architecture": "ChestMNISTResNet (3-stage 2D Residual CNN)",
+  "training_date": "2026-12-03",
+  "device_used": "cuda",
+  "epochs": 10,
+  "dataset": "ChestMNIST (MedMNIST v2, 28x28 grayscale)",
+  "dataset_splits": {
+    "train": 78468,
+    "val": 11219,
+    "test": 22433
+  },
+  "labels": [
+    "atelectasis",
+    "cardiomegaly",
+    "effusion",
+    "infiltration",
+    "mass",
+    "nodule",
+    "pneumonia",
+    "pneumothorax",
+    "consolidation",
+    "edema",
+    "emphysema",
+    "fibrosis",
+    "pleural_thickening",
+    "hernia"
+  ],
+  "macro_auroc": 0.7724,
+  "macro_f1": 0.1952,
+  "best_val_macro_auroc": 0.7705,
+  "metrics": {
+    "atelectasis": {
+      "auroc": 0.7646,
+      "precision": 0.2047,
+      "recall": 0.7533,
+      "f1": 0.3219,
+      "confusion_matrix": {
+        "tp": 1823,
+        "fp": 7084,
+        "tn": 12929,
+        "fn": 597
+      }
+    },
+    "cardiomegaly": {
+      "auroc": 0.8789,
+      "precision": 0.186,
+      "recall": 0.4983,
+      "f1": 0.2709,
+      "confusion_matrix": {
+        "tp": 290,
+        "fp": 1269,
+        "tn": 20582,
+        "fn": 292
+      }
+    },
+    "effusion": {
+      "auroc": 0.8375,
+      "precision": 0.2928,
+      "recall": 0.7967,
+      "f1": 0.4282,
+      "confusion_matrix": {
+        "tp": 2194,
+        "fp": 5300,
+        "tn": 14379,
+        "fn": 560
+      }
+    },
+    "infiltration": {
+      "auroc": 0.6761,
+      "precision": 0.2657,
+      "recall": 0.6044,
+      "f1": 0.3691,
+      "confusion_matrix": {
+        "tp": 2380,
+        "fp": 6579,
+        "tn": 11916,
+        "fn": 1558
+      }
+    },
+    "mass": {
+      "auroc": 0.7465,
+      "precision": 0.1253,
+      "recall": 0.5578,
+      "f1": 0.2047,
+      "confusion_matrix": {
+        "tp": 632,
+        "fp": 4411,
+        "tn": 16889,
+        "fn": 501
+      }
+    },
+    "nodule": {
+      "auroc": 0.6546,
+      "precision": 0.108,
+      "recall": 0.4337,
+      "f1": 0.1729,
+      "confusion_matrix": {
+        "tp": 579,
+        "fp": 4782,
+        "tn": 16316,
+        "fn": 756
+      }
+    },
+    "pneumonia": {
+      "auroc": 0.7038,
+      "precision": 0.044,
+      "recall": 0.0165,
+      "f1": 0.024,
+      "confusion_matrix": {
+        "tp": 4,
+        "fp": 87,
+        "tn": 22104,
+        "fn": 238
+      }
+    },
+    "pneumothorax": {
+      "auroc": 0.7972,
+      "precision": 0.1607,
+      "recall": 0.5776,
+      "f1": 0.2515,
+      "confusion_matrix": {
+        "tp": 629,
+        "fp": 3284,
+        "tn": 18060,
+        "fn": 460
+      }
+    },
+    "consolidation": {
+      "auroc": 0.7788,
+      "precision": 0.1074,
+      "recall": 0.6458,
+      "f1": 0.1841,
+      "confusion_matrix": {
+        "tp": 618,
+        "fp": 5137,
+        "tn": 16339,
+        "fn": 339
+      }
+    },
+    "edema": {
+      "auroc": 0.8726,
+      "precision": 0.1062,
+      "recall": 0.5303,
+      "f1": 0.1769,
+      "confusion_matrix": {
+        "tp": 219,
+        "fp": 1844,
+        "tn": 20176,
+        "fn": 194
+      }
+    },
+    "emphysema": {
+      "auroc": 0.7836,
+      "precision": 0.0895,
+      "recall": 0.3556,
+      "f1": 0.143,
+      "confusion_matrix": {
+        "tp": 181,
+        "fp": 1842,
+        "tn": 20082,
+        "fn": 328
+      }
+    },
+    "fibrosis": {
+      "auroc": 0.7534,
+      "precision": 0.0804,
+      "recall": 0.0249,
+      "f1": 0.038,
+      "confusion_matrix": {
+        "tp": 9,
+        "fp": 103,
+        "tn": 21968,
+        "fn": 353
+      }
+    },
+    "pleural_thickening": {
+      "auroc": 0.7137,
+      "precision": 0.1026,
+      "recall": 0.267,
+      "f1": 0.1482,
+      "confusion_matrix": {
+        "tp": 196,
+        "fp": 1715,
+        "tn": 19984,
+        "fn": 538
+      }
+    },
+    "hernia": {
+      "auroc": 0.8523,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "confusion_matrix": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 22391,
+        "fn": 42
+      }
+    }
+  },
+  "research_only": true,
+  "limitations": "Trained on 28x28 downsampled educational ChestMNIST images (NIH ChestX-ray14 subset). Not suitable for autonomous clinical diagnosis; physician/radiologist review required."
+}

@@ -54,3 +54,55 @@ def test_versioned_ml_inference_returns_safety_and_metadata(client, admin_header
     assert body["risk_category"] in {"LOW", "MODERATE", "HIGH"}
     assert body["model"]["model_version"] == "1.0.0"
     assert "Not a diagnosis" in body["safety"]
+
+
+def test_patient_care_summary_reads_existing_cross_module_records(client, admin_headers, doctor_headers):
+    """Patient 360 must read operational records by patient_id, not a UI cache."""
+    patient = client.get("/api/v1/patients?limit=1", headers=admin_headers).json()[0]
+    branch = client.get("/api/v1/organization/branches", headers=admin_headers).json()[0]
+
+    test = client.post("/api/v1/laboratory/catalog", json={
+        "code": "PROP-CBC", "name": "Propagation CBC", "category": "Hematology", "price": 100,
+    }, headers=admin_headers).json()
+    component = client.post(f"/api/v1/laboratory/catalog/{test['id']}/components", json={
+        "code": "HGB", "name": "Hemoglobin", "unit": "g/dL", "reference_low": 12,
+        "reference_high": 17, "display_order": 1,
+    }, headers=admin_headers).json()
+    order = client.post("/api/v1/laboratory/orders", json={
+        "patient_id": patient["id"], "branch_id": branch["id"], "test_id": test["id"],
+    }, headers=admin_headers).json()
+    assert client.post(f"/api/v1/laboratory/orders/{order['id']}/collect", headers=admin_headers).status_code == 200
+    assert client.post(f"/api/v1/laboratory/orders/{order['id']}/structured-result", json={
+        "complete": True, "values": [{"component_id": component["id"], "value_text": "10.2"}],
+    }, headers=admin_headers).status_code == 200
+
+    medicine = client.post("/api/v1/pharmacy/medicines", json={
+        "code": "PROP-MED", "generic_name": "Propagation medicine", "dosage_form": "TABLET",
+    }, headers=admin_headers).json()
+    batch = client.post("/api/v1/pharmacy/inventory", json={
+        "medicine_id": medicine["id"], "branch_id": branch["id"], "batch_number": "PROP-001",
+        "expiry_date": "2030-01-01", "quantity_on_hand": 10, "unit_price": 5,
+    }, headers=admin_headers).json()
+    prescription = client.post("/api/v1/pharmacy/prescriptions", json={
+        "patient_id": patient["id"], "branch_id": branch["id"],
+        "items": [{"medicine_id": medicine["id"], "quantity": 2, "dosage": "500 mg", "frequency": "BID"}],
+    }, headers=admin_headers).json()
+    item = prescription["items"][0]
+    assert client.post(f"/api/v1/pharmacy/prescriptions/items/{item['id']}/dispense", json={
+        "batch_id": batch["id"], "quantity": 2,
+    }, headers=admin_headers).status_code == 200
+
+    summary = client.get(f"/api/v1/patients/{patient['id']}/care-summary", headers=doctor_headers)
+    assert summary.status_code == 200
+    data = summary.json()
+    lab = next(row for row in data["labs"] if row["id"] == order["id"])
+    assert lab["result"]["components"] == [{
+        "name": "Hemoglobin", "value": "10.2", "unit": "g/dL", "reference_range": "12.0–17.0", "flag": "LOW",
+    }]
+    rx = next(row for row in data["prescriptions"] if row["id"] == prescription["id"])
+    assert rx["items"][0]["medicine_name"] == "Propagation medicine"
+    assert rx["items"][0]["dispensed_quantity"] == 2
+    assert any(item["charge_type"] == "LABORATORY" for invoice in data["billing"] for item in invoice["items"])
+    assert any(item["charge_type"] == "PHARMACY" for invoice in data["billing"] for item in invoice["items"])
+    timeline = client.get(f"/api/v1/patients/{patient['id']}/timeline", headers=doctor_headers).json()
+    assert {"LAB_RESULT_READY", "MEDICINE_DISPENSED"}.issubset({event["event_type"] for event in timeline})

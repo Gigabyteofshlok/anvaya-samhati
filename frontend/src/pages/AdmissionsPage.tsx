@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '../lib/api'
 import { Plus, Search, ChevronLeft, ChevronRight, X, AlertCircle } from 'lucide-react'
 import clsx from 'clsx'
 import { RegistrationModal } from './PatientsPage'
+import { useAuthStore } from '../store/authStore'
 
 const STATUS_COLORS: Record<string, string> = {
   ACTIVE: 'badge-success',
@@ -16,24 +17,32 @@ export default function AdmissionsPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [showModal, setShowModal] = useState(false)
+  const [transfer, setTransfer] = useState<{id: string; branch_id: string; bed_number?: string} | null>(null)
+  const canAssign = useAuthStore(state => state.user?.permissions?.includes('bed.assign'))
+  const cache = useQueryClient()
   const pageSize = 15
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['admissions', page, search],
     queryFn: () =>
-      api.get('/admissions', { params: { q: search || undefined, offset: (page - 1) * pageSize, limit: pageSize } }).then(r => r.data),
+      api.get('/admissions', { params: { q: search || undefined, offset: (page - 1) * pageSize, limit: pageSize + 1 } }).then(r => r.data),
     placeholderData: (prev) => prev,
   })
 
-  const admissions = Array.isArray(data) ? data : (data?.items ?? [])
-  const total = data?.total ?? admissions.length
+  const rows = Array.isArray(data) ? data : (data?.items ?? [])
+  const admissions = rows.slice(0, pageSize)
+  const refresh = () => {
+    void refetch()
+    for (const key of ['beds-all', 'beds-available', 'bed-stats', 'dashboard-summary', 'patients', 'patient-timeline']) {
+      void cache.invalidateQueries({ queryKey: [key] })
+    }
+  }
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-bold text-gray-900">Admissions</h1>
-          <p className="text-sm text-gray-500">{total} total admissions</p>
         </div>
         <button className="btn-primary flex items-center gap-2" onClick={() => setShowModal(true)}>
           <Plus size={15} />
@@ -92,7 +101,8 @@ export default function AdmissionsPage() {
                     <span className={clsx('badge', STATUS_COLORS[a.status] ?? 'badge-gray')}>{a.status}</span>
                   </td>
                   <td className="table-td">
-                    {a.status === 'ACTIVE' && <span className="text-xs text-gray-400">Active</span>}
+                    {a.status === 'ACTIVE' && canAssign && <button className="btn-secondary text-xs" onClick={() => setTransfer(a)}>
+                      {a.bed_number ? 'Transfer bed' : 'Assign bed'}</button>}
                   </td>
                 </tr>
               ))}
@@ -105,13 +115,13 @@ export default function AdmissionsPage() {
 
         {!isLoading && !error && (
           <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200">
-            <p className="text-xs text-gray-500">Showing {Math.min(admissions.length, pageSize)} of {total}</p>
+            <p className="text-xs text-gray-500">{admissions.length} admissions on this page</p>
             <div className="flex items-center gap-1">
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-40">
                 <ChevronLeft size={16} />
               </button>
               <span className="text-sm px-2">Page {page}</span>
-              <button onClick={() => setPage(p => p + 1)} disabled={page * pageSize >= total} className="p-1 rounded hover:bg-gray-100 disabled:opacity-40">
+              <button onClick={() => setPage(p => p + 1)} disabled={rows.length <= pageSize} className="p-1 rounded hover:bg-gray-100 disabled:opacity-40">
                 <ChevronRight size={16} />
               </button>
             </div>
@@ -120,9 +130,36 @@ export default function AdmissionsPage() {
       </div>
 
       {/* New Admission Modal */}
-      {showModal && <NewAdmissionModal onClose={() => { setShowModal(false); refetch() }} />}
+      {showModal && <NewAdmissionModal onClose={() => { setShowModal(false); refresh() }} />}
+      {transfer && <TransferBed admission={transfer} close={() => setTransfer(null)} saved={() => { setTransfer(null); refresh() }} />}
     </div>
   )
+}
+
+function TransferBed({ admission, close, saved }: {
+  admission: {id: string; branch_id: string; bed_number?: string}; close: () => void; saved: () => void
+}) {
+  const [bed, select] = useState('')
+  const beds = useQuery({ queryKey: ['beds-available', admission.branch_id],
+    queryFn: () => api.get<{id: string; bed_number: string; ward_name?: string}[]>('/beds', {
+      params: { branch_id: admission.branch_id, status: 'AVAILABLE' },
+    }).then(r => r.data) })
+  const transfer = useMutation({
+    mutationFn: () => api.post('/admissions/' + admission.id + '/bed', { bed_id: bed }),
+    onSuccess: saved,
+  })
+  return <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Assign bed">
+    <form className="card w-full max-w-md space-y-3 p-5" onSubmit={event => { event.preventDefault(); transfer.mutate() }}>
+      <h2 className="font-semibold">{admission.bed_number ? 'Transfer from ' + admission.bed_number : 'Assign a bed'}</h2>
+      <label>Available beds<select className="input" required value={bed} onChange={event => select(event.target.value)}>
+        <option value="">Select bed</option>{beds.data?.map(row => <option value={row.id} key={row.id}>{row.bed_number} · {row.ward_name}</option>)}
+      </select></label>
+      {beds.isSuccess && !beds.data.length && <p>No beds are available in this branch.</p>}
+      {(beds.isError || transfer.isError) && <p role="alert">The bed could not be assigned. Check availability and retry.</p>}
+      <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+        <button disabled={!bed || transfer.isPending} className="btn-primary">Confirm assignment</button></div>
+    </form>
+  </div>
 }
 
 function NewAdmissionModal({ onClose }: { onClose: () => void }) {

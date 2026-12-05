@@ -1,0 +1,38 @@
+
+Name                               Extension SizeMB FullPath                                                                                                     
+----                               --------- ------ --------                                                                                                     
+bed_occupancy_v1.json              .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\bed_occupancy_v1.json                                                 
+chestmnist_cnn_v1.json             .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\chestmnist_cnn_v1.json                                                
+deterioration_v2.json              .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\deterioration_v2.json                                                 
+heart_failure_v1.json              .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\heart_failure_v1.json                                                 
+length_of_stay_v1.json             .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\length_of_stay_v1.json                                                
+patient_risk_v1.json               .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\patient_risk_v1.json                                                  
+pharmacy_demand_v1.json            .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\pharmacy_demand_v1.json                                               
+readmission_risk_v1.json           .json          0 B:\VS CODE\TY\EDAI\backend\ml\metadata\readmission_risk_v1.json                                              
+bed_occupancy_v1.joblib            .joblib      3.9 B:\VS CODE\TY\EDAI\backend\ml\models\bed_occupancy_v1.joblib                                                 
+chestmnist_cnn_v1.pt               .pt          1.2 B:\VS CODE\TY\EDAI\backend\ml\models\chestmnist_cnn_v1.pt                                                    
+deterioration_v2.joblib            .joblib    47.49 B:\VS CODE\TY\EDAI\backend\ml\models\deterioration_v2.joblib                                                 
+heart_failure_v1.joblib            .joblib      0.9 B:\VS CODE\TY\EDAI\backend\ml\models\heart_failure_v1.joblib                                                 
+length_of_stay_v1.joblib           .joblib     4.54 B:\VS CODE\TY\EDAI\backend\ml\models\length_of_stay_v1.joblib                                                
+patient_risk_v1.joblib             .joblib     2.56 B:\VS CODE\TY\EDAI\backend\ml\models\patient_risk_v1.joblib                                                  
+pharmacy_demand_v1.joblib          .joblib     4.01 B:\VS CODE\TY\EDAI\backend\ml\models\pharmacy_demand_v1.joblib                                               
+readmission_risk_v1.joblib         .joblib     3.25 B:\VS CODE\TY\EDAI\backend\ml\models\readmission_risk_v1.joblib                                              
+neon_backup.json                   .json       1.35 B:\VS CODE\TY\EDAI\backend\seed\neon_backup.json                                                             
+model_registry-checkpoint.json     .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\.ipynb_checkpoints\model_registry-checkpoint.json                    
+bed_occupancy_model.joblib         .joblib     1.59 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\bed_occupancy\bed_occupancy_model.joblib                             
+metadata.json                      .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\bed_occupancy\metadata.json                                          
+evaluation_metrics.json            .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\clinical_research\heart_failure_v1\evaluation_metrics.json           
+features.json                      .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\clinical_research\heart_failure_v1\features.json                     
+heart_failure_random_forest.joblib .joblib      0.9 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\clinical_research\heart_failure_v1\heart_failure_random_forest.joblib
+deterioration_model.joblib         .joblib    48.78 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\deterioration\deterioration_model.joblib                             
+metadata.json                      .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\deterioration\metadata.json                                          
+length_of_stay_model.joblib        .joblib   157.38 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\length_of_stay\length_of_stay_model.joblib                           
+metadata.json                      .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\length_of_stay\metadata.json                                         
+model_registry.json                .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\model_registry.json                                                  
+metadata.json                      .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\patient_risk\metadata.json                                           
+patient_risk_model.joblib          .joblib    34.02 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\patient_risk\patient_risk_model.joblib                               
+metadata.json                      .json          0 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\readmission\metadata.json                                            
+readmission_model.joblib           .joblib   113.38 B:\VS CODE\TY\EDAI\TRAINED MODEL\models\readmission\readmission_model.joblib                                 
+
+
+

@@ -88,7 +88,6 @@ def create_order(data: LabOrderCreate, db: Session = Depends(get_db), current_us
     if not test or not test.is_active: raise HTTPException(404, "Active lab test not found.")
     order = LabOrder(order_number=_number(db), ordering_doctor_id=current_user.id, **data.model_dump())
     db.add(order); db.flush(); db.add(LabOrderItem(order_id=order.id, test_id=order.test_id))
-    add_event_charge(db, patient_id=order.patient_id, branch_id=order.branch_id, encounter_id=order.encounter_id, admission_id=order.admission_id, charge_type="LABORATORY", description=f"Laboratory test: {test.name}", amount=test.price, source_entity_type="LAB_ORDER", source_entity_id=order.id)
     db.add(PatientEvent(patient_id=order.patient_id, encounter_id=order.encounter_id, actor_id=current_user.id, event_type="LAB_ORDERED", title=f"Lab ordered: {test.name}", description=f"{order.order_number} ({order.priority})", source_module="LABORATORY"))
     log_audit(db, action="LAB_ORDER_CREATED", entity_type="LAB_ORDER", entity_id=order.id, actor_id=current_user.id, actor_email=current_user.email, branch_id=order.branch_id)
     db.commit()
@@ -113,8 +112,27 @@ def enter_result(order_id: str, data: LabResultCreate, db: Session = Depends(get
     if order.status not in {"SAMPLE_COLLECTED", "PROCESSING"}: raise HTTPException(409, "Collect the sample before entering a result.")
     result = LabResult(order_id=order.id, entered_by_id=current_user.id, reference_range=data.reference_range or order.test.reference_range, unit=data.unit or order.test.unit, **data.model_dump(exclude={"reference_range", "unit"}))
     order.status = "RESULT_READY"; db.add(result)
+    capture_completed_lab_charge(db, order)
     db.add(PatientEvent(patient_id=order.patient_id, encounter_id=order.encounter_id, actor_id=current_user.id, event_type="LAB_RESULT_READY", title=f"Lab result ready: {order.test.name}", description=f"Flag: {result.flag}", source_module="LABORATORY"))
     db.commit(); return {"id": result.id, "order_id": order.id, "status": order.status, "flag": result.flag}
+
+
+def capture_completed_lab_charge(db, order):
+    from app.services.billing_service import active_tariff
+
+    if (order.clinical_notes or "").startswith("[SYNTHETIC DEMO]"):
+        return
+    occurred_at = datetime.now(timezone.utc)
+    tariff = active_tariff(db, order.branch_id, f"LAB_{order.test.code.upper()}", occurred_at)
+    if tariff and tariff.unit != "ITEM":
+        return
+    if not tariff and order.test.price <= 0:
+        return
+    add_event_charge(db, patient_id=order.patient_id, branch_id=order.branch_id,
+                     encounter_id=order.encounter_id, admission_id=order.admission_id,
+                     charge_type="LABORATORY", description=f"Laboratory test: {order.test.name}",
+                     amount=order.test.price, source_entity_type="LAB_ORDER", source_entity_id=order.id,
+                     tariff=tariff, occurred_at=occurred_at)
 
 
 @router.post("/orders/{order_id}/verify")
@@ -123,8 +141,34 @@ def verify_result(order_id: str, db: Session = Depends(get_db), current_user: Us
     if not order or not order.result: raise HTTPException(404, "Lab result not found.")
     if order.status != "RESULT_READY": raise HTTPException(409, "Only ready results can be verified.")
     order.status, order.result.report_status, order.result.verified_by_id, order.result.verified_at = "VERIFIED", "VERIFIED", current_user.id, datetime.now(timezone.utc)
+    capture_completed_lab_charge(db, order)
     log_audit(db, action="LAB_RESULT_VERIFIED", entity_type="LAB_RESULT", entity_id=order.result.id, actor_id=current_user.id, actor_email=current_user.email, branch_id=order.branch_id)
     db.commit(); return {"order_id": order.id, "status": order.status}
+
+
+@router.get("/orders/{order_id}/document")
+def laboratory_document(order_id: str, db: Session = Depends(get_db),
+                        current_user: User = Depends(require_permission("lab.view"))):
+    from app.services.morya_documents import report_response
+
+    order = db.get(LabOrder, order_id)
+    if not order:
+        raise HTTPException(404, "Lab order not found.")
+    assert_patient_scope(db, current_user, order.patient_id)
+    if not order.result or order.status != "VERIFIED":
+        raise HTTPException(409, "A verified laboratory result is required.")
+    result = order.result
+    values = db.query(LabResultValue).options(joinedload(LabResultValue.component)).filter_by(result_id=result.id).all()
+    fields = [("Order", order.order_number), ("Test", order.test.name),
+              ("Collected", order.sample_collected_at), ("Verified", result.verified_at)]
+    if values:
+        fields += [(value.component.name, f"{value.value_text} {value.unit or ''} | {value.flag} | Reference: {value.reference_range or 'Not recorded'}") for value in values]
+    else:
+        fields.append(("Result", f"{result.result_value} {result.unit or ''} | {result.flag}"))
+    fields.append(("Comments", result.comments))
+    patient = order.patient
+    return report_response("Verified laboratory report", "laboratory-report",
+                           f"{patient.first_name} {patient.last_name}", patient.patient_id, fields)
 
 
 @router.get("/orders/{order_id}/workspace")
@@ -164,6 +208,8 @@ def save_structured_result(order_id: str, data: StructuredResultSave, db: Sessio
         db.add(LabResultValue(result_id=result.id, component_id=component.id, value_text=value.value_text, numeric_value=numeric, unit=component.unit, reference_range=reference, flag=flag, notes=value.notes))
     result.flag = "ABNORMAL" if any(flag != "NORMAL" for flag in flags) else "NORMAL"; result.comments = data.comments
     result.report_status = "RESULT_READY" if data.complete else "DRAFT"; order.status = "RESULT_READY" if data.complete else "PROCESSING"
+    if data.complete:
+        capture_completed_lab_charge(db, order)
     event_type = "LAB_RESULT_READY" if data.complete else "LAB_RESULT_DRAFT_SAVED"
     db.add(PatientEvent(patient_id=order.patient_id, encounter_id=order.encounter_id, actor_id=current_user.id, event_type=event_type, title=f"Structured lab result {'completed' if data.complete else 'saved'}: {order.test.name}", description=f"{len(data.values)} components recorded.", source_module="LABORATORY"))
     log_audit(db, action="LAB_STRUCTURED_RESULT_SAVED", entity_type="LAB_RESULT", entity_id=result.id, actor_id=current_user.id, actor_email=current_user.email, branch_id=order.branch_id, new_state={"component_count": len(data.values), "completed": data.complete})

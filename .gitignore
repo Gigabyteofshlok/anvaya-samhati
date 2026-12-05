@@ -56,3 +56,49 @@ TRAINED MODEL/models/**/_model.joblib
 TRAINED MODEL/models/**/*_model.joblib
 Untitled.ipynb
 Untitled1.ipynb
+backend/billing_reference_assets/
+backend/backups/dashboard-demo-70-v1-registry-*.json
+
+# Sensitive runtime data
+backend/uploads/
+backend/backups/
+backend/logs/
+
+# Datasets - store separately
+DATASETS/
+backend/ml/datasets/
+
+# Large trained model weights
+backend/ml/models/*.pt
+backend/ml/models/*.joblib
+TRAINED MODEL/models/**/*.pt
+TRAINED MODEL/models/**/*.pth
+TRAINED MODEL/models/**/*.joblib
+
+# Local environment and secrets
+.env.*
+!.env.example
+
+# Local database backups
+backend/seed/neon_backup.json
+
+# Restricted clinical research data
+TRAINED MODEL/models/clinical_research/
+TRAINED MODEL/models/bed_occupancy/ANVAYA_MIMIC_IV_Clinical_Data_Audit_v1.ipynb
+
+# Hospital-sensitive assets
+frontend/src/assets/hospital/google-pay-upi-qr.png
+frontend/src/assets/hospital/kotak-upi-qr.png
+frontend/src/assets/hospital/hospital-stamp.png
+frontend/src/assets/hospital/signature.png
+frontend/src/assets/hospital/letterhead-reference.jpg
+
+# Restricted files
+backend/seed/neon_backup.json
+TRAINED MODEL/models/clinical_research/
+TRAINED MODEL/models/bed_occupancy/ANVAYA_MIMIC_IV_Clinical_Data_Audit_v1.ipynb
+frontend/src/assets/hospital/google-pay-upi-qr.png
+frontend/src/assets/hospital/kotak-upi-qr.png
+frontend/src/assets/hospital/hospital-stamp.png
+frontend/src/assets/hospital/signature.png
+frontend/src/assets/hospital/letterhead-reference.jpg

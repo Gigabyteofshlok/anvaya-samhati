@@ -54,7 +54,7 @@ class BuildingOut(BaseModel):
     class Config:
         from_attributes = True
 
-class BranchOut(BaseModel):
+class BranchSummaryOut(BaseModel):
     id: str
     group_id: str
     name: str
@@ -62,6 +62,11 @@ class BranchOut(BaseModel):
     address: Optional[str] = None
     phone: Optional[str] = None
     is_active: bool
+
+    class Config:
+        from_attributes = True
+
+class BranchOut(BranchSummaryOut):
     buildings: List[BuildingOut] = []
     departments: List[DepartmentOut] = []
 

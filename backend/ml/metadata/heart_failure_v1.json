@@ -1,0 +1,46 @@
+{
+  "model_name": "heart_failure",
+  "model_version": "1.0.0",
+  "training_date": "2026-12-03",
+  "dataset": "UCI Heart Failure Clinical Records",
+  "dataset_size": 299,
+  "features": [
+    "age",
+    "anaemia",
+    "creatinine_phosphokinase",
+    "diabetes",
+    "ejection_fraction",
+    "high_blood_pressure",
+    "platelets",
+    "serum_creatinine",
+    "serum_sodium",
+    "sex",
+    "smoking"
+  ],
+  "excluded_features": ["time"],
+  "target": "DEATH_EVENT",
+  "algorithm": "RandomForestClassifier",
+  "metrics": {
+    "accuracy": 0.7333,
+    "precision": 0.5882,
+    "recall": 0.5263,
+    "f1": 0.5556,
+    "roc_auc": 0.7895
+  },
+  "feature_importances": {
+    "serum_creatinine": 0.284,
+    "ejection_fraction": 0.2244,
+    "age": 0.117,
+    "creatinine_phosphokinase": 0.109,
+    "platelets": 0.0951,
+    "serum_sodium": 0.0922,
+    "high_blood_pressure": 0.0192,
+    "anaemia": 0.0177,
+    "smoking": 0.0153,
+    "diabetes": 0.0152,
+    "sex": 0.011
+  },
+  "artifact_path": "ml/models/heart_failure_v1.joblib",
+  "research_only": true,
+  "limitations": "Small 299-record UCI research dataset; 60-record test split; not clinically validated."
+}

@@ -1,0 +1,10 @@
+const fs = require("node:fs");
+const solc = require("solc");
+const name = "HealthcareConsent";
+const source = fs.readFileSync("contracts/"+name+".sol","utf8");
+const input = {language:"Solidity", sources:{[name+".sol"]:{content:source}},settings:{outputSelection:{"*":{"*":["abi","evm.bytecode.object","evm.deployedBytecode.object","evm.deployedBytecode.immutableReferences"]}}}};
+const out = JSON.parse(solc.compile(JSON.stringify(input)));
+if(out.errors?.some(e=>e.severity==="error")) throw Error(JSON.stringify(out.errors));
+const compiled=out.contracts[name+".sol"][name];
+fs.mkdirSync("artifacts",{recursive:true});
+fs.writeFileSync("artifacts/HealthcareConsent.json",JSON.stringify({name,compiler:solc.version(),abi:compiled.abi,bytecode:compiled.evm.bytecode.object,runtime:compiled.evm.deployedBytecode.object,immutables:compiled.evm.deployedBytecode.immutableReferences},null,2));

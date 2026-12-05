@@ -4,6 +4,7 @@ from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
+    MORYA_LETTERHEAD_FOOTER_ADDRESS: str = ""
     model_config = SettingsConfigDict(
         env_file=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), ".env"),
         env_file_encoding="utf-8",
@@ -19,14 +20,27 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = "postgresql+psycopg2://postgres@127.0.0.1:5432/anvaya_db"
+    HOSPITAL_TIMEZONE: str = "Asia/Kolkata"
+    CLINIC_WORKDAYS: list[int] = [0, 1, 2, 3, 4]
+    CLINIC_OPEN_TIME: str = "09:00"
+    CLINIC_CLOSE_TIME: str = "17:00"
+    CLINIC_SLOT_MINUTES: int = 30
+    BILL_ADMISSION_DAY: bool = True
+    BILL_DISCHARGE_DAY: bool = False
+    BILLING_ACCRUAL_INTERVAL_SECONDS: int = 3600
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+        "http://localhost:5175",
+        "http://127.0.0.1:5175",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        "http://localhost:8000"
+        "http://localhost:8010",
+        "http://127.0.0.1:8010",
     ]
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")

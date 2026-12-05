@@ -1,9 +1,10 @@
-from typing import List, Optional
-from datetime import date
+from typing import List, Literal, Optional
+from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_, desc
+from sqlalchemy import case, desc, func, or_
 from app.core.database import get_db
+from app.core.hospital_time import hospital_zone, utc_day_start
 from app.models.patient import Patient, PatientContact, PatientAllergy, PatientCondition, PatientMedication
 from app.models.admission import Admission
 from app.models.bed import Bed
@@ -26,12 +27,15 @@ from app.services.audit_service import log_audit
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
 def calculate_age(born: date) -> int:
-    today = date.today()
+    today = datetime.now(hospital_zone()).date()
     return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
 
-def build_patient_summary(p: Patient, active_admissions_map: dict) -> PatientSummaryOut:
+def patient_name(p: Patient) -> str:
+    return " ".join(part for part in (p.first_name, p.middle_name, p.last_name) if part)
+
+
+def build_patient_summary(p: Patient, active_admissions_map: dict, cur_status: str) -> PatientSummaryOut:
     active_adm = active_admissions_map.get(p.id)
-    cur_status = "ADMITTED" if active_adm else "OUTPATIENT"
     bed_num = active_adm.bed.bed_number if active_adm and active_adm.bed else None
     ward_name = active_adm.bed.ward.name if active_adm and active_adm.bed and active_adm.bed.ward else None
     adm_id = active_adm.id if active_adm else None
@@ -41,7 +45,7 @@ def build_patient_summary(p: Patient, active_admissions_map: dict) -> PatientSum
         patient_id=p.patient_id,
         first_name=p.first_name,
         last_name=p.last_name,
-        full_name=f"{p.first_name} {p.last_name}",
+        full_name=patient_name(p),
         date_of_birth=p.date_of_birth,
         age=calculate_age(p.date_of_birth),
         gender=p.gender,
@@ -50,6 +54,9 @@ def build_patient_summary(p: Patient, active_admissions_map: dict) -> PatientSum
         registered_branch_id=p.registered_branch_id,
         registered_branch_name=p.registered_branch.name if p.registered_branch else None,
         current_status=cur_status,
+        patient_type="OUTPATIENT" if cur_status == "OUTPATIENT" else "INPATIENT",
+        is_synthetic=p.patient_id.startswith(("DEMO-DB70-", "DEMO-OPS-")) and p.last_name.endswith(" [SYNTHETIC DEMO]"),
+        registration_date=p.created_at.replace(tzinfo=timezone.utc).astimezone(hospital_zone()).date(),
         current_admission_id=adm_id,
         current_bed_number=bed_num,
         current_ward_name=ward_name,
@@ -60,7 +67,10 @@ def build_patient_summary(p: Patient, active_admissions_map: dict) -> PatientSum
 def get_patients(
     q: Optional[str] = Query(None, description="Search by Patient ID, Name, or Mobile"),
     branch_id: Optional[str] = None,
-    status_filter: Optional[str] = Query(None, description="ALL, ADMITTED, OUTPATIENT"),
+    status_filter: Optional[str] = Query(None, description="ALL, ADMITTED, DISCHARGED, OUTPATIENT"),
+    registered_from: Optional[date] = None,
+    registered_to: Optional[date] = None,
+    sort_by: Literal["registration_date", "admission_date"] = "registration_date",
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -81,8 +91,7 @@ def get_patients(
         query = query.filter(
             or_(
                 Patient.patient_id.ilike(search),
-                Patient.first_name.ilike(search),
-                Patient.last_name.ilike(search),
+                func.concat_ws(" ", Patient.first_name, Patient.middle_name, Patient.last_name).ilike(search),
                 Patient.mobile.ilike(search)
             )
         )
@@ -90,8 +99,29 @@ def get_patients(
     if branch_id:
         query = query.filter(Patient.registered_branch_id == branch_id)
 
-    patients = query.order_by(desc(Patient.created_at)).offset(offset).limit(limit).all()
-    patient_ids = [p.id for p in patients]
+    if registered_from and registered_to and registered_from > registered_to:
+        raise HTTPException(422, "Registration start date must precede or equal the end date.")
+    if registered_from:
+        query = query.filter(Patient.created_at >= utc_day_start(registered_from))
+    if registered_to and registered_to < date.max:
+        query = query.filter(Patient.created_at < utc_day_start(registered_to + timedelta(days=1)))
+
+    admissions = db.query(
+        Admission.patient_id,
+        func.bool_or(Admission.status == "ACTIVE").label("active"),
+        func.bool_or(Admission.status == "DISCHARGED").label("discharged"),
+        func.max(Admission.admitted_at).label("latest_admission"),
+    ).filter(Admission.status.in_(("ACTIVE", "DISCHARGED", "TRANSFERRED"))).group_by(Admission.patient_id).subquery()
+    registry_status = case(
+        (admissions.c.active, "ADMITTED"), (admissions.c.discharged, "DISCHARGED"), else_="OUTPATIENT",
+    )
+    query = query.outerjoin(admissions, Patient.id == admissions.c.patient_id).add_columns(registry_status)
+    if status_filter in {"ADMITTED", "DISCHARGED", "OUTPATIENT"}:
+        query = query.filter(registry_status == status_filter)
+    if sort_by == "admission_date":
+        query = query.order_by(admissions.c.latest_admission.desc().nulls_last())
+    patients = query.order_by(Patient.created_at.desc(), Patient.id).offset(offset).limit(limit).all()
+    patient_ids = [p.id for p, _ in patients]
 
     # Pre-fetch active admissions for these patients
     active_adms = db.query(Admission).filter(
@@ -100,17 +130,7 @@ def get_patients(
     ).options(joinedload(Admission.bed).joinedload(Bed.ward)).all()
     active_map = {adm.patient_id: adm for adm in active_adms}
 
-    results = []
-    for p in patients:
-        summary = build_patient_summary(p, active_map)
-        if status_filter:
-            if status_filter == "ADMITTED" and summary.current_status != "ADMITTED":
-                continue
-            if status_filter == "OUTPATIENT" and summary.current_status != "OUTPATIENT":
-                continue
-        results.append(summary)
-
-    return results
+    return [build_patient_summary(p, active_map, state) for p, state in patients]
 
 @router.post("", response_model=PatientOut)
 def create_patient(
@@ -154,6 +174,7 @@ def get_patient_360(
     if active_adm:
         adm_dict = {
             "id": active_adm.id,
+            "encounter_id": active_adm.encounter_id,
             "admission_number": active_adm.admission_number,
             "admitted_at": active_adm.admitted_at.isoformat(),
             "reason": active_adm.reason,
@@ -170,7 +191,7 @@ def get_patient_360(
         first_name=patient.first_name,
         middle_name=patient.middle_name,
         last_name=patient.last_name,
-        full_name=f"{patient.first_name} {patient.last_name}",
+        full_name=patient_name(patient),
         date_of_birth=patient.date_of_birth,
         age=calculate_age(patient.date_of_birth),
         gender=patient.gender,
@@ -203,6 +224,7 @@ def update_patient(
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
     if not patient:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
+    assert_patient_scope(db, current_user, patient.id)
     assert_patient_scope(db, current_user, patient.id)
 
     update_data = patient_in.model_dump(exclude_unset=True)
@@ -287,13 +309,17 @@ def get_patient_care_summary(
     labs = db.query(LabOrder).options(
         joinedload(LabOrder.test), joinedload(LabOrder.result)
     ).filter(LabOrder.patient_id == patient.id).order_by(desc(LabOrder.created_at)).all()
+    values_by_result = {}
+    result_ids = [order.result.id for order in labs if order.result]
+    if result_ids:
+        values = db.query(LabResultValue).options(joinedload(LabResultValue.component)).filter(
+            LabResultValue.result_id.in_(result_ids)
+        ).order_by(LabResultValue.id).all()
+        for value in values:
+            values_by_result.setdefault(value.result_id, []).append(value)
     lab_rows = []
     for order in labs:
-        values = []
-        if order.result:
-            values = db.query(LabResultValue).options(joinedload(LabResultValue.component)).filter(
-                LabResultValue.result_id == order.result.id
-            ).order_by(LabResultValue.id).all()
+        values = values_by_result.get(order.result.id, []) if order.result else []
         lab_rows.append({
             "id": order.id, "order_number": order.order_number, "encounter_id": order.encounter_id,
             "admission_id": order.admission_id, "test_name": order.test.name if order.test else "Unknown test",
@@ -366,6 +392,7 @@ def add_patient_allergy(
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
     if not patient:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
+    assert_patient_scope(db, current_user, patient.id)
 
     allergy = PatientAllergy(
         patient_id=patient.id,
@@ -392,6 +419,7 @@ def _patient_or_404(db: Session, patient_id: str) -> Patient:
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
     if not patient:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
+    assert_patient_scope(db, current_user, patient.id)
     return patient
 
 def _clinical_event(db: Session, patient: Patient, user: User, event_type: str, title: str, description: str) -> None:

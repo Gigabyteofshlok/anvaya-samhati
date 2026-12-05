@@ -37,3 +37,13 @@ class Admission(Base):
     bed = relationship("Bed", back_populates="admissions", foreign_keys=[assigned_bed_id])
     vitals = relationship("PatientVital", back_populates="admission")
     clinical_notes = relationship("ClinicalNote", back_populates="admission")
+
+
+class BedAllocation(Base):
+    __tablename__ = "bed_allocations"
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    admission_id = Column(String(36), ForeignKey("admissions.id"), nullable=False)
+    bed_id = Column(String(36), ForeignKey("beds.id"), nullable=False)
+    tariff_code = Column(String(60))
+    started_at = Column(DateTime, nullable=False)
+    ended_at = Column(DateTime)

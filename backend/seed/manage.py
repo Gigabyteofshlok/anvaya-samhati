@@ -11,7 +11,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 
-from seed.seeder import seed_database, seed_phase5_demo_data, seed_phase6_demo_data
+from seed.seeder import seed_database, seed_phase5_demo_data, seed_phase6_demo_data, ensure_runtime_demo_accounts
 
 
 def _alembic_config() -> Config:
@@ -39,6 +39,7 @@ def main() -> None:
     subcommands.add_parser("seed", help="Migrate and seed only an empty database.")
     subcommands.add_parser("seed-phase5", help="Add Phase 5 synthetic data to an existing base demo exactly once.")
     subcommands.add_parser("seed-phase6", help="Add idempotent Phase 6 synthetic catalog and portal workflow data.")
+    subcommands.add_parser("ensure-demo-accounts", help="Add only missing documented demo role accounts.")
     reset_command = subcommands.add_parser("reset", help="Replace all data in the configured database.")
     reset_command.add_argument("--confirm-reset-demo-data", action="store_true", help="Required acknowledgement for the destructive reset.")
     args = parser.parse_args()
@@ -51,6 +52,8 @@ def main() -> None:
     elif args.command == "seed-phase6":
         command.upgrade(_alembic_config(), "head")
         seed_phase6_demo_data()
+    elif args.command == "ensure-demo-accounts":
+        print("Created:", ", ".join(ensure_runtime_demo_accounts()) or "none")
     elif args.confirm_reset_demo_data:
         reset()
     else:

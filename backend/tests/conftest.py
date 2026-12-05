@@ -143,3 +143,10 @@ def nurse_headers(db_session):
 @pytest.fixture
 def reception_headers(db_session):
     return _headers_for("reception@anvaya.demo", db_session)
+
+
+@pytest.fixture
+def synthetic_inference_features():
+    """Complete synthetic numeric inputs for the shared v1 clinical artifacts."""
+    return {"age": 45, "heart_rate": 90, "systolic_bp": 118, "temperature": 37.2, "spo2": 98.0,
+            "respiratory_rate": 18, "hemoglobin": 12.8, "wbc": 7800, "condition_count": 1, "admission_type": 0}

@@ -1,12 +1,13 @@
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func
+from sqlalchemy import Date, cast, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_permission
 from app.core.database import get_db
+from app.core.hospital_time import hospital_zone, utc_day_start
 from app.models.admission import Admission
 from app.models.bed import Bed, BedStatus
 from app.models.clinical import PatientEvent
@@ -17,7 +18,7 @@ from app.models.encounter import Encounter
 from app.models.phase5 import InventoryBatch, Invoice, LabOrder, Payment, Prescription
 from app.models.phase6 import InsuranceClaim
 from app.schemas.dashboard import (
-    AdmissionTrendOut, BranchOccupancyOut, DashboardSummaryOut,
+    AdmissionTrendOut, BranchOccupancyOut, BranchOptionOut, DashboardSummaryOut,
     RecentAdmissionOut, RecentEventOut, WardOccupancyOut,
 )
 
@@ -38,9 +39,10 @@ def get_dashboard_summary(
     current_user: User = Depends(require_permission("dashboard.view")),
 ):
     """Return database-backed operational indicators for the Command Center."""
-    today = date.today()
-    today_start = datetime.combine(today, time.min)
-    tomorrow_start = today_start + timedelta(days=1)
+    zone = hospital_zone()
+    today = datetime.now(zone).date()
+    today_start = utc_day_start(today)
+    tomorrow_start = utc_day_start(today + timedelta(days=1))
 
     status_map = _bed_status_counts(db, branch_id)
     total_beds = sum(status_map.values())
@@ -69,7 +71,10 @@ def get_dashboard_summary(
     ).count()
     total_patients = patient_scope.count()
     occupancy_pct = round((occupied_beds / total_beds * 100), 1) if total_beds else 0.0
-    active_encounters = db.query(Encounter).filter(Encounter.status == "ACTIVE").count()
+    encounter_scope = db.query(Encounter).filter(Encounter.status == "ACTIVE")
+    if branch_id:
+        encounter_scope = encounter_scope.filter(Encounter.branch_id == branch_id)
+    active_encounters = encounter_scope.count()
     lab_scope = db.query(LabOrder)
     if branch_id: lab_scope = lab_scope.filter(LabOrder.branch_id == branch_id)
     pending_lab_orders = lab_scope.filter(LabOrder.status.in_(["LAB_ORDERED", "SAMPLE_PENDING"])).count()
@@ -84,16 +89,25 @@ def get_dashboard_summary(
     if branch_id: invoice_scope = invoice_scope.filter(Invoice.branch_id == branch_id)
     invoices = invoice_scope.all()
     bills = len(invoices)
-    outstanding_amount = round(sum(float(item.total_amount) - float(item.paid_amount) for item in invoices), 2)
+    outstanding_amount = round(sum(float(item.total_amount) - float(item.paid_amount)
+                                   for item in invoices if item.status != "CANCELLED"), 2)
     payment_scope = db.query(Payment)
-    payments = payment_scope.count()
-    insurance_claims = db.query(InsuranceClaim).count()
-
-    branch_query = db.query(Branch).filter(Branch.is_active.is_(True)).order_by(Branch.name)
+    claim_scope = db.query(InsuranceClaim)
     if branch_id:
-        branch_query = branch_query.filter(Branch.id == branch_id)
+        payment_scope = payment_scope.join(Invoice).filter(Invoice.branch_id == branch_id)
+        claim_scope = claim_scope.outerjoin(Invoice, Invoice.id == InsuranceClaim.invoice_id).outerjoin(
+            Admission, Admission.id == InsuranceClaim.admission_id,
+        ).join(
+            Patient, Patient.id == InsuranceClaim.patient_id,
+        ).filter(func.coalesce(Invoice.branch_id, Admission.branch_id, Patient.registered_branch_id) == branch_id)
+    payments = payment_scope.count()
+    insurance_claims = claim_scope.count()
+
+    branches = db.query(Branch).filter(Branch.is_active.is_(True)).order_by(Branch.name).all()
     branch_stats = []
-    for branch in branch_query.all():
+    for branch in branches:
+        if branch_id and branch.id != branch_id:
+            continue
         counts = _bed_status_counts(db, branch.id)
         branch_total = sum(counts.values())
         branch_occupied = counts.get(BedStatus.OCCUPIED.value, 0)
@@ -128,20 +142,25 @@ def get_dashboard_summary(
     ) for entry in ward_counts.values()]
     wards.sort(key=lambda ward: (-ward.occupancy_pct, ward.ward_name))
 
+    week_start = utc_day_start(today - timedelta(days=6))
+
+    def daily_counts(column):
+        local_date = cast(func.timezone(zone.key, func.timezone("UTC", column)), Date)
+        query = db.query(local_date, func.count(Admission.id)).filter(
+            column >= week_start, column < tomorrow_start,
+        )
+        if branch_id:
+            query = query.filter(Admission.branch_id == branch_id)
+        return dict(query.group_by(local_date).all())
+
+    admitted = daily_counts(Admission.admitted_at)
+    discharged = daily_counts(Admission.discharged_at)
     trend = []
     for offset in range(6, -1, -1):
         day = today - timedelta(days=offset)
-        day_start = datetime.combine(day, time.min)
-        day_end = day_start + timedelta(days=1)
-        daily_admissions = admission_scope.filter(
-            Admission.admitted_at >= day_start, Admission.admitted_at < day_end
-        ).count()
-        daily_discharges = admission_scope.filter(
-            Admission.discharged_at >= day_start, Admission.discharged_at < day_end
-        ).count()
         trend.append(AdmissionTrendOut(
-            date=day.isoformat(), label=day.strftime("%a"),
-            admissions=daily_admissions, discharges=daily_discharges,
+            date=day.isoformat(), label=day.strftime("%d %b"),
+            admissions=admitted.get(day, 0), discharges=discharged.get(day, 0),
         ))
 
     recent_query = db.query(Admission).filter(Admission.status == "ACTIVE").options(
@@ -183,6 +202,8 @@ def get_dashboard_summary(
         pending_lab_results=pending_lab_results, low_stock_items=low_stock_items,
         pending_prescriptions=pending_prescriptions, bills=bills, payments=payments,
         outstanding_amount=outstanding_amount, insurance_claims=insurance_claims,
-        branches=branch_stats, wards=wards, admission_trend=trend,
+        branches=branch_stats,
+        branch_options=[BranchOptionOut(branch_id=b.id, branch_name=b.name) for b in branches],
+        wards=wards, admission_trend=trend,
         recent_admissions=recent_admissions, recent_events=recent_events,
     )
